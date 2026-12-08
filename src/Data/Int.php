@@ -1,5 +1,47 @@
 <?php
 
+if (!\function_exists(__NAMESPACE__ . '\\phpurs_int_from_string_10')) {
+    function phpurs_int_from_string_10(string $s): \Data\Maybe\Data_Maybe_Just|\Data\Maybe\Data_Maybe_Nothing
+    {
+        if ($s === '') {
+            return \Data\Maybe\Data_Maybe_Nothing::$instance;
+        }
+        $c0 = $s[0];
+        if ($c0 === '-') {
+            $neg = true;
+            $digits = \substr($s, 1);
+        } elseif ($c0 === '+') {
+            $neg = false;
+            $digits = \substr($s, 1);
+        } else {
+            $neg = false;
+            $digits = $s;
+        }
+        if ($digits === '' || !\ctype_digit($digits)) {
+            return \Data\Maybe\Data_Maybe_Nothing::$instance;
+        }
+        if (\strlen($digits) <= 9) {
+            $i = (int) $digits;
+            return new \Data\Maybe\Data_Maybe_Just($neg ? -$i : $i);
+        }
+        $trimmed = \ltrim($digits, '0');
+        if ($trimmed === '') {
+            return new \Data\Maybe\Data_Maybe_Just(0);
+        }
+        if (\strlen($trimmed) > 10) {
+            return \Data\Maybe\Data_Maybe_Nothing::$instance;
+        }
+        $i = (int) $trimmed;
+        if ($neg) {
+            $i = -$i;
+        }
+        if ($i < -2147483648 || $i > 2147483647) {
+            return \Data\Maybe\Data_Maybe_Nothing::$instance;
+        }
+        return new \Data\Maybe\Data_Maybe_Just($i);
+    }
+}
+
 $fromNumberImpl = function ($just, $nothing, $n) {
     if (!is_numeric($n) || is_nan($n) || is_infinite($n)) {
         return $nothing;
@@ -15,32 +57,84 @@ $toNumber = function ($n) {
 };
 
 $fromStringAsImpl = function ($just, $nothing, $radix, $s) {
-    if ($radix < 11) {
-        $digits = '[0-' . ($radix - 1) . ']';
-    } elseif ($radix === 11) {
-        $digits = '[0-9a]';
-    } else {
-        $digits = '[0-9a-' . chr(86 + $radix) . ']';
-    }
-    $pattern = '/^([\+\-]?)(' . $digits . "+)$/i";
-
-    if (preg_match($pattern, $s, $matches)) {
-        $sign = $matches[1];
-        $unsignedS = $matches[2];
-
-        // Use floatval here because base_convert can return values larger than PHP's int max
-        // on 32-bit systems, and we want to correctly reject them.
-        $i = floatval(base_convert($unsignedS, $radix, 10));
-        if ($sign === '-') {
-            $i = -$i;
-        }
-        if ($i < -2147483648 || $i > 2147483647) {
-            return $nothing;
-        }
-        return $just((int) $i);
-    } else {
+    if ($s === '') {
         return $nothing;
     }
+    $neg = false;
+    $c0 = $s[0];
+    if ($c0 === '-') {
+        $neg = true;
+        $digits = \substr($s, 1);
+    } elseif ($c0 === '+') {
+        $digits = \substr($s, 1);
+    } else {
+        $digits = $s;
+    }
+    if ($digits === '') {
+        return $nothing;
+    }
+    if ($radix === 10) {
+        if (!\ctype_digit($digits)) {
+            return $nothing;
+        }
+        if (\strlen($digits) <= 9) {
+            $i = (int) $digits;
+            if ($neg) {
+                $i = -$i;
+            }
+            return $just === ($GLOBALS['Data_Maybe_Just'] ?? null)
+                ? new \Data\Maybe\Data_Maybe_Just($i)
+                : $just($i);
+        }
+        $trimmed = \ltrim($digits, '0');
+        if ($trimmed === '') {
+            return $just === ($GLOBALS['Data_Maybe_Just'] ?? null)
+                ? new \Data\Maybe\Data_Maybe_Just(0)
+                : $just(0);
+        }
+        if (\strlen($trimmed) > 10) {
+            return $nothing;
+        }
+        $i = (int) $trimmed;
+    } else {
+        static $validCache = [];
+        if (!isset($validCache[$radix])) {
+            $validCache[$radix] = $radix <= 10
+                ? \substr('0123456789', 0, $radix)
+                : '0123456789' . \substr('abcdefghijklmnopqrstuvwxyz', 0, $radix - 10) . \substr('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 0, $radix - 10);
+        }
+        if (\strspn($digits, $validCache[$radix]) !== \strlen($digits)) {
+            return $nothing;
+        }
+        $trimmed = \ltrim($digits, '0');
+        if ($trimmed === '') {
+            return $just === ($GLOBALS['Data_Maybe_Just'] ?? null)
+                ? new \Data\Maybe\Data_Maybe_Just(0)
+                : $just(0);
+        }
+        $len = \strlen($trimmed);
+        if ($len > 32) {
+            return $nothing;
+        }
+        if ($radix > 2 && $len > 12) {
+            $f = \floatval(\base_convert($trimmed, $radix, 10));
+            if ($f > 2147483648.0) {
+                return $nothing;
+            }
+            $i = (int) $f;
+        } else {
+            $i = \intval($trimmed, $radix);
+        }
+    }
+    if ($neg) {
+        $i = -$i;
+    }
+    if ($i < -2147483648 || $i > 2147483647) {
+        return $nothing;
+    }
+    return $just === ($GLOBALS['Data_Maybe_Just'] ?? null)
+        ? new \Data\Maybe\Data_Maybe_Just($i)
+        : $just($i);
 };
 
 $toStringAs = function ($radix, $i) {
